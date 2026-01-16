@@ -1,195 +1,124 @@
 #!/usr/bin/env python3
-"""
-create_embeddings.py
-
-Robust RAG Ingestion Script.
-Generates embeddings and saves the FAISS index using LangChain standards.
-"""
-
 import sys
-import torch
-from pathlib import Path
+import json
 import yaml
-from typing import List, Dict, Any
+import faiss
+import numpy as np
+import logging
+from pathlib import Path
+from typing import Dict, Any
 
-# LangChain Core
-from langchain.text_splitter import RecursiveCharacterTextSplitter
-from langchain_community.vectorstores import FAISS
-from langchain_core.documents import Document
-
-# Embedding Providers
-from langchain_ollama import OllamaEmbeddings
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_community.document_loaders import PyPDFLoader, TextLoader
+from langchain_community.embeddings import OllamaEmbeddings
 from langchain_huggingface import HuggingFaceEmbeddings
 
-# PDF (Optional)
-try:
-    from pypdf import PdfReader
-    HAS_PYPDF = True
-except ImportError:
-    HAS_PYPDF = False
-
-# =========================================================
-# Paths & Config
-# =========================================================
+# Logging Setup
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+logger = logging.getLogger("ingestion")
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = REPO_ROOT / "config" / "pipeline.yaml"
 
-def load_config() -> Dict[str, Any]:
+def load_config():
     if not CONFIG_PATH.exists():
-        print(f"❌ Critical Error: Configuration file not found at {CONFIG_PATH}")
+        logger.error("❌ pipeline.yaml not found.")
         sys.exit(1)
     with open(CONFIG_PATH, "r", encoding="utf-8") as f:
         return yaml.safe_load(f)
 
-# =========================================================
-# Robust File Readers
-# =========================================================
-
-def read_text_safe(file_path: Path) -> str:
-    """Attempts to read text file handling different encodings (Windows vs Linux)."""
-    # 1. Try UTF-8 (Modern standard)
-    try:
-        return file_path.read_text(encoding="utf-8")
-    except UnicodeDecodeError:
-        pass
-    
-    # 2. Try Latin-1 (Common in Windows/Brazil for files with accents)
-    try:
-        return file_path.read_text(encoding="latin-1")
-    except Exception as e:
-        print(f"⚠️  Severe error reading {file_path.name}: {e}")
-        return ""
-
-def load_documents_robust(paths_cfg: Dict, exp_cfg: Dict) -> List[Document]:
-    """Manually scans directories to avoid DirectoryLoader breakages."""
-    docs_path = REPO_ROOT / paths_cfg["docs"]
-    enable_pdf = exp_cfg.get("enable_pdf", False)
-    
-    if not docs_path.exists():
-        print(f"⚠️ Warning: Document folder not found: {docs_path}")
-        return []
-
-    documents = []
-    
-    print(f"[Loader] Starting safe scan at: {docs_path}")
-
-    # 1. Process .txt and .md (Manual Loop)
-    extensions = ["*.txt", "*.md"]
-    text_files = []
-    for ext in extensions:
-        text_files.extend(list(docs_path.rglob(ext)))
-
-    for file_path in text_files:
-        content = read_text_safe(file_path)
-        if content and content.strip():
-            doc = Document(
-                page_content=content,
-                metadata={"source": str(file_path.name)}
-            )
-            documents.append(doc)
-        else:
-            print(f"⚠️  Empty or unreadable file ignored: {file_path.name}")
-
-    # 2. Process PDF (If enabled)
-    if enable_pdf and HAS_PYPDF:
-        print(f"[Loader] Searching for PDFs...")
-        pdf_files = list(docs_path.rglob("*.pdf"))
-        for pdf_file in pdf_files:
-            try:
-                reader = PdfReader(str(pdf_file))
-                text = "\n".join([page.extract_text() for page in reader.pages if page.extract_text()])
-                if text.strip():
-                    documents.append(Document(page_content=text, metadata={"source": str(pdf_file.name)}))
-            except Exception as e:
-                print(f"⚠️  Failed to read PDF {pdf_file.name}: {e}")
-    
-    return documents
-
-# =========================================================
-# Factories (Embeddings)
-# =========================================================
-
-def determine_device(runtime_cfg: Dict) -> str:
-    """Resolves the device (CPU/CUDA) based on config and availability."""
-    requested = runtime_cfg.get("device", "auto").lower()
-    
-    if requested == "auto":
-        return "cuda" if torch.cuda.is_available() else "cpu"
-    elif requested == "cuda":
-        if torch.cuda.is_available():
-            return "cuda"
-        else:
-            print("⚠️ CUDA requested but not available. Using CPU.")
-            return "cpu"
-    return "cpu"
-
-def get_embedding_model(emb_cfg: Dict[str, Any], runtime_cfg: Dict[str, Any]):
+# --- UPDATED EMBEDDING FACTORY ---
+def get_embedding_model(emb_cfg: Dict[str, Any]):
     provider = emb_cfg.get("provider", "sentence-transformers").lower()
     model_name = emb_cfg.get("model", "nomic-embed-text")
-    device = determine_device(runtime_cfg)
     
-    print(f"[Config] Embedding Provider: {provider} | Model: {model_name} | Device: {device}")
+    # Get embedding URL or use localhost as fallback
+    base_url = emb_cfg.get("base_url", "http://localhost:11434")
+
+    logger.info(f"🔌 Initializing Embeddings: {provider} | Model: {model_name} | URL: {base_url}")
 
     if provider == "ollama":
-        return OllamaEmbeddings(model=model_name)
+        # Remote Embedding Support
+        return OllamaEmbeddings(
+            model=model_name,
+            base_url=base_url
+        )
     elif provider == "sentence-transformers":
-        model_kwargs = {"device": device, "trust_remote_code": True}
-        return HuggingFaceEmbeddings(model_name=model_name, model_kwargs=model_kwargs)
+        return HuggingFaceEmbeddings(
+            model_name=model_name,
+            model_kwargs={"device": "cpu", "trust_remote_code": True}
+        )
     else:
         raise ValueError(f"Unsupported provider: {provider}")
+# ----------------------------------------
 
-# =========================================================
-# Main Pipeline
-# =========================================================
+def load_documents(docs_path: Path):
+    docs = []
+    if not docs_path.exists():
+        logger.warning(f"⚠️ Folder {docs_path} does not exist.")
+        return []
+
+    for f in docs_path.glob("**/*"):
+        if f.is_file():
+            try:
+                if f.suffix.lower() == ".pdf":
+                    loader = PyPDFLoader(str(f))
+                    docs.extend(loader.load())
+                elif f.suffix.lower() in [".txt", ".md"]:
+                    loader = TextLoader(str(f), encoding="utf-8", autodetect_encoding=True)
+                    docs.extend(loader.load())
+            except Exception as e:
+                logger.error(f"Error reading {f.name}: {e}")
+    return docs
 
 def main():
     cfg = load_config()
-    chunk_cfg = cfg["chunk"]
-    paths_cfg = cfg["paths"]
-    store_cfg = cfg["vector_store"]
-    exp_cfg = cfg.get("experimental", {})
-    runtime_cfg = cfg["runtime"]
-
-    embed_dir = REPO_ROOT / paths_cfg["embeddings"]
+    docs_dir = REPO_ROOT / cfg["paths"]["docs"]
+    embed_dir = REPO_ROOT / cfg["paths"]["embeddings"]
     embed_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Robust Ingestion
-    raw_docs = load_documents_robust(paths_cfg, exp_cfg)
+    logger.info("🚀 Starting ingestion...")
     
+    # 1. Load
+    raw_docs = load_documents(docs_dir)
     if not raw_docs:
-        print("❌ No valid documents found. Check if files contain text.")
-        return
+        logger.warning("No documents found.")
+        sys.exit(0)
+    logger.info(f"📄 Documents loaded: {len(raw_docs)}")
 
-    print(f"[Ingestion] {len(raw_docs)} documents loaded successfully.")
-
-    # 2. Chunking
-    splitter = RecursiveCharacterTextSplitter(
-        chunk_size=chunk_cfg.get("size", 500),
-        chunk_overlap=chunk_cfg.get("overlap", 50),
-        separators=["\n\n", "\n", " ", ""]
+    # 2. Split
+    splitter_cfg = cfg["chunk"] 
+    
+    text_splitter = RecursiveCharacterTextSplitter(
+        chunk_size=splitter_cfg["size"],
+        chunk_overlap=splitter_cfg["overlap"]
     )
-    
-    chunks = splitter.split_documents(raw_docs)
-    print(f"[Chunking] Generated {len(chunks)} chunks.")
+    chunks = text_splitter.split_documents(raw_docs)
+    logger.info(f"🧩 Chunks generated: {len(chunks)}")
 
-    # 3. Embeddings & Indexing
-    try:
-        embedding_model = get_embedding_model(cfg["embedding"], runtime_cfg)
-        print("[Vector Store] Generating embeddings (this may take a while)...")
-        vectorstore = FAISS.from_documents(chunks, embedding_model)
-    except Exception as e:
-        print(f"❌ Error generating embeddings. Verify if the model was pulled (ollama pull {cfg['embedding']['model']})")
-        print(f"Error detail: {e}")
-        return
-    
-    # 4. Persistence (Uses LangChain standard, saves index.faiss and index.pkl)
-    index_file = store_cfg.get("index_file", "index.faiss")
-    # LangChain saves as 'index.faiss' and 'index.pkl' based on the passed name
-    # We will use only the folder name and let LangChain manage internal files
-    vectorstore.save_local(str(embed_dir), index_name=index_file.replace(".faiss", ""))
-    
-    print(f"✅ Success! Vector store updated at: {embed_dir}")
+    # 3. Embed
+    embedder = get_embedding_model(cfg["embedding"])
+    texts = [c.page_content for c in chunks]
+    metadatas = [{"source": Path(c.metadata.get("source", "")).name, "content": c.page_content} for c in chunks]
+
+    if texts:
+        # If ollama, this sends texts to the server to process
+        embeddings = embedder.embed_documents(texts)
+        
+        # 4. Save FAISS
+        dimension = len(embeddings[0])
+        index = faiss.IndexFlatL2(dimension)
+        index.add(np.array(embeddings).astype('float32'))
+        
+        faiss.write_index(index, str(embed_dir / "index.faiss"))
+        
+        # 5. Save Metadata
+        with open(embed_dir / "texts.json", "w", encoding="utf-8") as f:
+            json.dump(metadatas, f, ensure_ascii=False, indent=2)
+            
+        logger.info(f"✅ Success! Database saved at {embed_dir}")
+    else:
+        logger.warning("No processable text found.")
 
 if __name__ == "__main__":
     main()

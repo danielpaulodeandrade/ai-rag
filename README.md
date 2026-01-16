@@ -1,8 +1,8 @@
-# AI-RAG (Local-First)
+# AI-RAG Enterprise (Local-First)
 
-A high-performance, **local-first Retrieval-Augmented Generation (RAG)** platform designed to run efficient coding assistants on consumer hardware (e.g., GTX 1050 Ti).
+A high-performance, **local-first Retrieval-Augmented Generation (RAG)** platform designed for Enterprise Knowledge Management on consumer hardware.
 
-It eliminates cloud dependencies by orchestrating **FAISS**, **SentenceTransformers** (CPU), and **Ollama** (GPU).
+It eliminates cloud dependencies by orchestrating **FAISS**, **SentenceTransformers** (CPU), and **Ollama** (GPU), now featuring a complete **Full Stack** architecture (FastAPI + React).
 
 ---
 
@@ -13,8 +13,13 @@ It eliminates cloud dependencies by orchestrating **FAISS**, **SentenceTransform
   - **Embeddings** run on **CPU** (via `sentence-transformers`) to save VRAM.
   - **LLM** runs on **GPU** (via Ollama).
   - Validated on **GTX 1050 Ti (4GB VRAM)** with < 10s latency.
-- **Code Specialist:** Configured by default with `qwen2.5-coder:3b` for high-precision technical answers.
-- **Hybrid Search:** Uses `nomic-embed-text-v1.5` for state-of-the-art semantic retrieval.
+- **Full Stack Experience:**
+  - **Frontend:** Modern React + Vite chat interface.
+  - **Backend:** Robust FastAPI server with "Hot-Reload" memory management.
+  - **CLI:** Quick terminal tools for admin tasks.
+- **Knowledge Management:**
+  - Save valid answers back to the knowledge base (Learning Loop).
+  - Configurable via `pipeline.yaml` or UI.
 
 ---
 
@@ -22,73 +27,71 @@ It eliminates cloud dependencies by orchestrating **FAISS**, **SentenceTransform
 
 | Component        | Technology                    | Role                                |
 | :--------------- | :---------------------------- | :---------------------------------- |
+| **Frontend**     | React, Vite, TailwindCSS      | Chat UI & Admin Dashboard           |
+| **Backend**      | FastAPI (Python)              | API, Orchestration, Memory State    |
 | **LLM Runtime**  | [Ollama](https://ollama.com/) | Hosts the generation model (GPU)    |
-| **Model**        | `qwen2.5-coder:3b`            | The "Brain" (Coding & Logic)        |
 | **Embeddings**   | `sentence-transformers`       | Runs `nomic-embed-text-v1.5` on CPU |
 | **Vector Store** | FAISS (CPU)                   | Fast similarity search              |
-| **CLI**          | Typer + Rich                  | User interface                      |
 | **Config**       | YAML                          | Centralized configuration           |
 
 ---
 
-## 🚀 Installation
+## 🚀 Installation & Usage
 
 ### 1. Prerequisites
 
 - Python 3.10+
+- Node.js 18+
 - [Ollama](https://ollama.com/) installed and running.
-- **Git** (for cloning).
 
-### 2. Setup Project
+### 2. Setup (First Time)
 
 ```bash
-# Install Python dependencies
+# 1. Install Python Backend dependencies
 pip install -r requirements.txt
 
+# 2. Install Frontend dependencies
+cd frontend
+npm install
+cd ..
+
+# 3. Pull the LLM (Required)
+ollama pull qwen2.5-coder:1.5b
+ollama pull nomic-embed-text
 ```
 
-### 3. Pull the LLM
+### 3. Running the System
 
-Since embeddings run via Python libraries, you only need to pull the generation model in Ollama:
+You need two terminals:
 
+**Terminal 1: Backend API**
 ```bash
-ollama pull qwen2.5-coder:3b
-
+python -m backend.app.main
 ```
+_API runs at: http://localhost:8000_
+
+**Terminal 2: Frontend UI**
+```bash
+cd frontend
+npm run dev
+```
+_UI runs at: http://localhost:5173_
 
 ---
 
-## 📖 Usage
+## 📖 CLI Usage (Admin/Dev)
 
-This project includes a polished CLI to manage the pipeline.
-
-### 1. Ingestion (Indexing)
-
-Reads text/markdown/PDF files from `conteudo-rag/docs`, chunks them, and creates the FAISS index.
+The CLI is useful for headless server management or quick tests.
 
 ```bash
+# 1. Ingestion (Index new documents)
 python cli/rag.py index
 
-```
+# 2. Quick Test Query
+python cli/rag.py query "How do I configure the policy?"
 
-_Run this whenever you add new documents._
-
-### 2. Query (Ask Question)
-
-Performs semantic search and generates an answer using the local LLM.
-
-```bash
-python cli/rag.py query "How do I configure the refund policy?"
-
-```
-
-### 3. System Info
-
-Checks paths and configuration status.
-
-```bash
+# 3. System Info
 python cli/rag.py info
-
 ```
 
 ---
@@ -97,20 +100,19 @@ python cli/rag.py info
 
 The pipeline is controlled by a single source of truth:
 
-`conteudo-rag/config/pipeline.yaml`
+`config/pipeline.yaml`
 
-Example configuration (optimized for 4GB VRAM):
+Example configuration:
 
 ```yaml
 llm:
   provider: ollama
-  model: qwen2.5-coder:3b
+  model: qwen2.5-coder:1.5b
   temperature: 0.1
 
 embedding:
   provider: sentence-transformers
-  model: nomic-ai/nomic-embed-text-v1.5
-  trust_remote_code: true
+  model: nomic-embed-text
 ```
 
 ---
@@ -119,36 +121,12 @@ embedding:
 
 ```
 ai-rag/
-├── cli/
-│   ├── __init__.py
-│   ├── rag.py              # CLI Entrypoint (Typer)
-│   └── README.md           # Info about CLI
-├── config/
-│   └── pipeline.yaml    # Main Configuration
-├── scripts/
-│   ├── create_embeddings.py # Ingestion Engine (CPU optimized)
-│   └── rag_query.py         # Retrieval & Generation Engine
-├── rag_data/
-│   ├── config/
-│   │   └── pipeline.yaml    # Main Configuration
-│   ├── docs/                # Place your .txt, .md, .pdf here
-│   └── embeddings/          # Generated FAISS index (Gitignored)
-├── requirements.txt
-├── requirements.txt
-└── README.md
-
+├── backend/            # FastAPI Server
+├── frontend/           # React Application
+├── cli/                # Command Line Tools
+├── scripts/            # Core RAG Logic (Ingestion/Query)
+├── config/             # Configuration Files
+└── rag_data/           # Data Storage
+    ├── docs/           # Place your .txt, .md, .pdf here
+    └── embeddings/     # Generated FAISS index
 ```
-
----
-
-## 📈 Performance Benchmarks
-
-**Hardware:** i5-8400 / 64GB RAM / GTX 1050 Ti (4GB)
-
-| Operation                 | Time (Avg) |
-| ------------------------- | ---------- |
-| **Vector Search (FAISS)** | ~0.1s      |
-| **LLM Generation**        | ~3s - 10s  |
-| **Total Response**        | **< 15s**  |
-
----

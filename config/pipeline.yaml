@@ -11,6 +11,16 @@ chunk:
   overlap: 50
 
 # ---------------------------------------------------------
+# Embeddings
+# ---------------------------------------------------------
+embedding:
+  provider: ollama
+  model: nomic-embed-text-v1.5
+  base_url: http://10.10.0.9:11434
+  batch_size: 32
+  normalize: true
+
+# ---------------------------------------------------------
 # Vector Store
 # ---------------------------------------------------------
 vector_store:
@@ -35,7 +45,18 @@ paths:
 # ---------------------------------------------------------
 retrieval:
   top_k: 5
-  score_threshold: null # null = disabled
+  score_threshold: # null = disabled
+
+# ---------------------------------------------------------
+# LLM (Query-time only)
+# ---------------------------------------------------------
+llm:
+  provider: ollama
+  base_url: http://10.10.0.9:11434
+  model: qwen2.5-coder:1.5b
+  temperature: 0.1
+  num_ctx: 2048 # Limita o contexto para economizar VRAM
+  num_gpu: 99 # Tenta jogar 99 camadas (todas) para a GPU
 
 # ---------------------------------------------------------
 # Runtime
@@ -43,26 +64,6 @@ retrieval:
 runtime:
   device: auto # auto | cpu | cuda
   log_level: info
-
-# ---------------------------------------------------------
-# Embeddings
-# ---------------------------------------------------------
-embedding:
-  provider: sentence-transformers
-  model: nomic-ai/nomic-embed-text-v1.5
-  batch_size: 32
-  normalize: true
-  trust_remote_code: true
-
-# ---------------------------------------------------------
-# LLM (Query-time only)
-# ---------------------------------------------------------
-llm:
-  provider: ollama
-  model: qwen2.5-coder:1.5b
-  temperature: 0.1
-  num_ctx: 2048
-  num_gpu: 99
 
 # ---------------------------------------------------------
 # Experimental / Future Extensions

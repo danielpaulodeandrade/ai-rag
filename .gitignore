@@ -52,3 +52,5 @@ rag_data/docs/**/*
 dist/
 build/
 coverage/
+frontend/dist/
+frontend/coverage/
