@@ -33,8 +33,8 @@ CONFIG_PATH = REPO_ROOT / "config" / "pipeline.yaml"
 
 def load_config():
     if not CONFIG_PATH.exists():
-        print("❌ pipeline.yaml not found")
-        sys.exit(1)
+        # Raise instead of exit to be API-friendly
+        raise FileNotFoundError(f"❌ pipeline.yaml not found at {CONFIG_PATH}")
     with open(CONFIG_PATH, "r", encoding="utf-8") as f:
         return yaml.safe_load(f)
 
@@ -55,7 +55,7 @@ def get_embedding_client(emb_cfg, runtime_cfg):
     model_name = emb_cfg.get("model", "nomic-embed-text")
     device = determine_device(runtime_cfg)
 
-    print(f"🔌 Embeddings: {provider} ({model_name}) | Device: {device}")
+    # print(f"🔌 Embeddings: {provider} ({model_name}) | Device: {device}")
 
     if provider == "ollama":
         return OllamaEmbeddings(model=model_name)
@@ -78,10 +78,9 @@ def load_vectorstore(cfg):
     
     # Checks if LangChain files exist
     if not (embed_dir / f"{index_name}.faiss").exists():
-        print(f"❌ Index not found at {embed_dir}. Run 'python cli/rag.py index' first.")
-        sys.exit(1)
+        raise FileNotFoundError(f"❌ Index not found at {embed_dir}. Run 'python cli/rag.py index' first.")
 
-    print(f"📂 Loading Vector Store from: {embed_dir}")
+    # print(f"📂 Loading Vector Store from: {embed_dir}")
     
     embedder = get_embedding_client(cfg["embedding"], cfg["runtime"])
     
@@ -96,10 +95,9 @@ def load_vectorstore(cfg):
     return vectorstore
 
 def retrieve(question, vectorstore, top_k=3):
-    # Returns (Document, score)
-    # Note: FAISS score is L2 distance: lower is better. Cosine: depends on implementation.
-    # LangChain normalizes so that higher is more similar if using the right functions,
-    # but similarity_search_with_score returns the raw distance.
+    """
+    Returns a list of tuples: (Document, score)
+    """
     results = vectorstore.similarity_search_with_score(question, k=top_k)
     return results
 
@@ -108,7 +106,7 @@ def query_llm(prompt, cfg):
     model_name = llm_cfg["model"]
     base_url = (os.getenv("OLLAMA_HOST") or "http://localhost:11434")
 
-    print(f"🤖 Generating response with {model_name}...")
+    # print(f"🤖 Generating response with {model_name}...")
 
     try:
         llm = ChatOllama(
@@ -134,34 +132,34 @@ def main():
     question = sys.argv[1]
     
     start_total = time.time()
-    cfg = load_config()
+    try:
+        cfg = load_config()
 
-    # 1. SETUP
-    t0 = time.time()
-    vectorstore = load_vectorstore(cfg)
-    time_setup = time.time() - t0
+        # 1. SETUP
+        t0 = time.time()
+        vectorstore = load_vectorstore(cfg)
+        time_setup = time.time() - t0
 
-    # 2. RETRIEVAL
-    print("🔍 Searching for relevant contexts...")
-    t0 = time.time()
-    # Retrieves documents and scores
-    results = retrieve(question, vectorstore, top_k=cfg["retrieval"].get("top_k", 3))
-    time_retrieval = time.time() - t0
+        # 2. RETRIEVAL
+        print("🔍 Searching for relevant contexts...")
+        t0 = time.time()
+        results = retrieve(question, vectorstore, top_k=cfg["retrieval"].get("top_k", 3))
+        time_retrieval = time.time() - t0
 
-    if not results:
-        print("❌ Nothing relevant found.")
-        sys.exit(0)
+        if not results:
+            print("❌ Nothing relevant found.")
+            sys.exit(0)
 
-    # 3. PROMPT & GENERATION
-    context_text = ""
-    sources = set()
-    
-    for doc, score in results:
-        src = doc.metadata.get("source", "unknown")
-        sources.add(src)
-        context_text += f"\n--- Source: {src} (Score: {score:.2f}) ---\n{doc.page_content}\n"
+        # 3. PROMPT & GENERATION
+        context_text = ""
+        sources = set()
+        
+        for doc, score in results:
+            src = doc.metadata.get("source", "unknown")
+            sources.add(src)
+            context_text += f"\n--- Source: {src} (Score: {score:.2f}) ---\n{doc.page_content}\n"
 
-    prompt = f"""You are a precise technical assistant. Answer the question based EXCLUSIVELY on the provided context.
+        prompt = f"""You are a precise technical assistant. Answer the question based EXCLUSIVELY on the provided context.
 If the answer is not in the context, say you don't know.
 
 Context:
@@ -170,29 +168,33 @@ Context:
 Question: {question}
 Answer:"""
 
-    t0 = time.time()
-    answer = query_llm(prompt, cfg)
-    time_generation = time.time() - t0
+        t0 = time.time()
+        answer = query_llm(prompt, cfg)
+        time_generation = time.time() - t0
 
-    time_total = time.time() - start_total
+        time_total = time.time() - start_total
 
-    # 4. Output
-    print("\n" + "="*50)
-    print(f"🗣️  RESPONSE:\n{answer}")
-    print("="*50)
-    
-    print("\n📚 Sources Used:")
-    for src in sources:
-        print(f" - {src}")
+        # 4. Output
+        print("\n" + "="*50)
+        print(f"🗣️  RESPONSE:\n{answer}")
+        print("="*50)
+        
+        print("\n📚 Sources Used:")
+        for src in sources:
+            print(f" - {src}")
 
-    # 5. Stats
-    print("\n" + "-"*30)
-    print(f"⏱️  PERFORMANCE")
-    print(f"   ├─ 📂 Setup:     {time_setup:.2f}s")
-    print(f"   ├─ 🔍 Search:    {time_retrieval:.2f}s")
-    print(f"   ├─ 🤖 Generation:{time_generation:.2f}s")
-    print(f"   └─ 🏁 TOTAL:     {time_total:.2f}s")
-    print("-" * 30)
+        # 5. Stats
+        print("\n" + "-"*30)
+        print(f"⏱️  PERFORMANCE")
+        print(f"   ├─ 📂 Setup:     {time_setup:.2f}s")
+        print(f"   ├─ 🔍 Search:    {time_retrieval:.2f}s")
+        print(f"   ├─ 🤖 Generation:{time_generation:.2f}s")
+        print(f"   └─ 🏁 TOTAL:     {time_total:.2f}s")
+        print("-" * 30)
+        
+    except Exception as e:
+        print(f"Error: {e}")
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()

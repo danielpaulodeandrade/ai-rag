@@ -152,17 +152,3 @@ ai-rag/
 | **Total Response**        | **< 15s**  |
 
 ---
-
-## 📄 License
-
-MIT
-
-```
-
-### O que mudou?
-1.  **Benchmarks:** Adicionei a tabela de performance baseada nos seus testes (mostrando que é rápido).
-2.  **Modelo Correto:** Removeu DeepSeek/Llama, oficializou o `qwen2.5-coder:3b`.
-3.  **Arquitetura Híbrida:** Deixei claro que Embeddings rodam na CPU e LLM na GPU (isso é o diferencial técnico do seu setup).
-4.  **Comandos:** Agora aponta apenas para o CLI (`cli/rag.py`), que é a forma correta de usar.
-
-```
