@@ -1,0 +1,53 @@
+# ===========================
+# 1. DEPENDENCIES & ENVIRONMENT
+# ===========================
+__pycache__/
+*.pyc
+.venv/
+venv/
+env/
+node_modules/
+.env
+.env.local
+.DS_Store
+
+# ===========================
+# 2. LOGS & IDE
+# ===========================
+*.log
+.vscode/
+.idea/
+
+# ===========================
+# 3. RAG DATA (The Heart of RAG)
+# ===========================
+
+# --- Cache & Processed Data ---
+rag_data/cache/
+rag_data/processed/
+rag_data/_deprecated/
+rag_data/datasets/
+
+# --- Vector Store (Embeddings) ---
+# Ignore everything inside embeddings...
+rag_data/embeddings/*
+# ...Except the file that holds the folder
+!rag_data/embeddings/.gitkeep
+
+# --- Documents (PDFs/MDs) ---
+# Ignore all files inside docs and subfolders...
+rag_data/docs/*
+rag_data/docs/**/*
+
+# ...Except .gitkeep files to maintain folder structure
+!rag_data/docs/**/.gitkeep
+
+# Optional: If you want to version a specific example PDF, uncomment:
+# !rag_data/docs/faq/example_file.pdf
+
+# ===========================
+# 4. BUILD & DIST
+# ===========================
+dist/
+build/
+coverage/

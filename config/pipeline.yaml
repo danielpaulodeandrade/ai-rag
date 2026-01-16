@@ -1,0 +1,72 @@
+# =========================================================
+# RAG Pipeline Configuration (Local-First)
+# =========================================================
+
+# ---------------------------------------------------------
+# Chunking
+# ---------------------------------------------------------
+chunk:
+  strategy: recursive # recursive | simple
+  size: 500
+  overlap: 50
+
+# ---------------------------------------------------------
+# Vector Store
+# ---------------------------------------------------------
+vector_store:
+  type: faiss
+  metric: cosine # cosine | l2
+  index_file: index.faiss
+  metadata_file: metadatas.json
+  texts_file: texts.json
+
+# ---------------------------------------------------------
+# Paths
+# (relative to repository root OR absolute)
+# ---------------------------------------------------------
+paths:
+  docs: rag_data/docs
+  processed: rag_data/processed/
+  embeddings: rag_data/embeddings/
+  deprecated: rag_data/_deprecated/
+
+# ---------------------------------------------------------
+# Retrieval
+# ---------------------------------------------------------
+retrieval:
+  top_k: 5
+  score_threshold: null # null = disabled
+
+# ---------------------------------------------------------
+# Runtime
+# ---------------------------------------------------------
+runtime:
+  device: auto # auto | cpu | cuda
+  log_level: info
+
+# ---------------------------------------------------------
+# Embeddings
+# ---------------------------------------------------------
+embedding:
+  provider: sentence-transformers
+  model: nomic-ai/nomic-embed-text-v1.5
+  batch_size: 32
+  normalize: true
+  trust_remote_code: true
+
+# ---------------------------------------------------------
+# LLM (Query-time only)
+# ---------------------------------------------------------
+llm:
+  provider: ollama
+  model: qwen2.5-coder:1.5b
+  temperature: 0.1
+  num_ctx: 2048
+  num_gpu: 99
+
+# ---------------------------------------------------------
+# Experimental / Future Extensions
+# ---------------------------------------------------------
+experimental:
+  enable_pdf: false
+  enable_ocr: false
